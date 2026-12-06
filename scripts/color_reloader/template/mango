@@ -3,16 +3,16 @@
 ##  ╚═╝└─┘┴─┘└─┘┴└─└─┘
 
 # Background color of the root window
-rootcolor=0x{base00}ff
+root_color=0x{base00}ff
 
 # Inactive window border
-bordercolor=0x{base03}ff
+border_color=0x{base03}ff
 
 # Active window border
-focuscolor=0x{base0C}ff
+focus_color=0x{base0C}ff
 
 # Urgent window border (alerts)
-urgentcolor=0x{base08}ff
+urgent_color=0x{base08}ff
 
 # Shadow color
-shadowscolor = 0x{base00}ff
+shadows_color = 0x{base00}ff
