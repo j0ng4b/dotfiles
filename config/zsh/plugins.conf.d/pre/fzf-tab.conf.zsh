@@ -8,6 +8,8 @@ zstyle ':completion:*:descriptions' format '[%d]'
 
 zstyle ':fzf-tab:*' use-fzf-default-opts yes
 
+zstyle ':fzf-tab:*' fzf-flags --height=100% --preview-window=right:45%:wrap
+
 # Dynamic previews with fallback for standard coreutils
 zstyle ':fzf-tab:complete:*:*' fzf-preview '
     local file=$realpath
@@ -40,3 +42,14 @@ zstyle ':fzf-tab:complete:cd:*' fzf-preview '
 zstyle ':completion:*:*:kill:*:processes' command 'ps -u $USER -o pid,user,comm -w -w'
 zstyle ':fzf-tab:complete:(kill|ps):argument-rest' fzf-preview '[[ $group == "[process ID]" ]] && ps --pid=$word -o cmd --no-headers -w -w'
 zstyle ':fzf-tab:complete:(kill|ps):argument-rest' fzf-flags '--preview-window=down:3:wrap'
+
+zstyle ':fzf-tab:complete:-command-:*' fzf-preview '
+    for f in $ZDOTDIR/aliases/*; do
+        source $f
+    done
+
+    if command -v bat >/dev/null 2>&1; then
+        which -- $word 2>/dev/null | bat --color=always --plain --language=zsh
+    else
+        which -- $word 2>/dev/null
+    fi'
