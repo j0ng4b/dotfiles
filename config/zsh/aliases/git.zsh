@@ -14,6 +14,7 @@ alias gbM='git branch --move --force'
 alias gbr='git branch --remote'
 alias gbu='git branch --set-upstream-to'
 
+## Selected branches to be deleted.
 function gbds() {
   local branches
   branches=$(git branch | grep -v "^\*" | fzf --multi --prompt="Select branches to delete: ")
@@ -23,6 +24,7 @@ function gbds() {
   fi
 }
 
+## Delete merged branches.
 function gbdm() {
   git branch --merged | grep -E -v "(^\*|main|master)" | xargs git branch -d
 }
@@ -89,6 +91,7 @@ alias gpp='git push --prune'
 alias gppt='git push --prune --tags'
 alias gpt='git push --tags'
 alias gpd='git push --delete'
+alias gpdt='git push --delete tag'
 alias gpf='git push --force-with-lease'
 alias gpF='git push --force'
 
@@ -126,6 +129,7 @@ alias gsts='git stash show -p'
 alias gstd='git stash drop'
 alias gstc='git stash clear'
 
+## Select and apply a stash.
 function gstS() {
   local stash
   stash=$(git stash list | fzf --prompt="Select a stash to apply: " --preview="git stash show -p {1} --color=always" | awk -F: '{print $1}')
@@ -142,6 +146,7 @@ function gstS() {
   fi
 }
 
+## Selects stashes to be deleted.
 function gstD() {
   local stashes
   stashes=$(git stash list | fzf --multi --prompt="Select stashes to delete: " --preview="git stash show -p {1} --color=always" | awk -F: '{print $1}')
@@ -161,3 +166,24 @@ alias gssu='git status --short --untracked-files'
 alias gcp='git cherry-pick'
 alias gcpa='git cherry-pick --abort'
 alias gcpc='git cherry-pick --continue'
+
+# git tag
+alias gt='git tag'
+alias gtl='git tag --list'
+alias gta='git tag --annotate'
+alias gtd='git tag --delete'
+alias gtf='git tag --force'
+alias gtv='git tag --verify'
+alias gtc='git tag --contains'
+alias gtm='git tag --merged'
+alias gtnm='git tag --no-merged'
+
+## Selects a tag to checkout.
+function gtco() {
+  local tag
+  tag=$(git tag --sort=-version:refname | fzf --prompt="Select a tag: " --preview="git show --color=always {}")
+
+  if [[ -n "$tag" ]]; then
+    git checkout "$tag"
+  fi
+}
