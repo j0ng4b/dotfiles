@@ -6,12 +6,15 @@ local TOOL_GROUPS = {
     {
         name = "Web",
         tools = {
-            "css-lsp",
             "html-lsp",
+            "emmet-language-server",
+
+            "css-lsp",
             "tailwindcss-language-server",
+
             "typescript-language-server",
             "vue-language-server",
-            "emmet-language-server",
+            "js-debug-adapter",
         },
     },
 
