@@ -35,7 +35,7 @@ local TOOL_GROUPS = {
     {
         name = "Python",
         tools = {
-            "pyright",
+            "ty",
             "debugpy", -- DAP adapter
         },
     },
