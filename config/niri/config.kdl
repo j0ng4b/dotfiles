@@ -30,7 +30,7 @@ hotkey-overlay {
     // disable hotkeys on startup
     skip-at-startup
 
-    // hide all actions not bound to any key (only on next release)
+    // hide all actions not bound to any key
     hide-not-bound
 }
 
@@ -45,14 +45,13 @@ cursor {
 }
 
 overview {
-    zoom 0.45
+    zoom 0.55
 
     // disable workspace shadow
     workspace-shadow { off; }
 }
 
 recent-windows {
-    // off
     debounce-ms 750
 
     open-delay-ms 150
@@ -70,8 +69,8 @@ recent-windows {
     }
 
     binds {
-        Mod+Tab         { next-window; }
-        Mod+Shift+Tab   { previous-window; }
+        Mod+Tab         { next-window scope="workspace"; }
+        Mod+Shift+Tab   { previous-window scope="workspace"; }
     }
 }
 

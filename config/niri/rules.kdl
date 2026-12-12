@@ -32,6 +32,6 @@ window-rule {
 layer-rule {
     match namespace="^swww-daemon$"
     match namespace=".*shell-wallpaper$"
+
     place-within-backdrop true
 }
-

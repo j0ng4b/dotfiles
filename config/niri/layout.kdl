@@ -11,7 +11,7 @@ layout {
     background-color "transparent"
 
     // center a column when changing focus
-    center-focused-column "on-overflow"
+    center-focused-column "always"
 
     // default width of the new windows
     default-column-width { proportion 0.5; }
@@ -35,20 +35,18 @@ layout {
         proportion 1.0
     }
 
-    focus-ring {
-        on
-        width 2
-    }
+    // Disable window borders
+    focus-ring { off; }
 
     // shadows
     shadow {
         on
 
         // shadow blur radius
-        softness 10
+        softness 15
 
         // expands the shadow
-        spread 5
+        spread 2
 
         // moves the shadow relative to the window
         offset x=10 y=10
