@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
+# Script runner: scripter <script> [args...]
 
-# Scripts directory root
 root=$(cd "$(dirname "$0")" && pwd)
 
 if [ ! -f "$root/_common" ]; then
@@ -9,62 +9,24 @@ if [ ! -f "$root/_common" ]; then
 fi
 . "$root/_common"
 
-## Cache
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/scripter"
-mkdir -p "$cache_dir"
+script=$1
+case $script in
+    ''|*/*|.|..) error "Invalid script name '$script'!"; exit 1 ;;
+esac
+shift
 
-_run_script() {
-    if [ "$#" -eq 0 ]; then
-        error "No script specified!"
-        exit 1
-    fi
+if [ ! -x "$root/$script" ]; then
+    error "Script '$script' not found or not executable!"
+    exit 1
+fi
 
-    script="$1"
-    shift
+export SCRIPT_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/scripter/$script"
+mkdir -p "$SCRIPT_CACHE_DIR"
 
-    case "$script" in
-        "" | */* | "." | "..")
-            error "Invalid script name '$script'!"
-            exit 1
-            ;;
-    esac
+# Process name shown by ps/btop (truncated to 15 chars)
+printf 'scripter-%s' "$script" > "/proc/$$/comm"
 
-    if [ ! -f "$root/$script" ]; then
-        error "Can't find script '$script' to run!"
-        exit 1
-    fi
+[ -f "$root/_keys" ] && . "$root/_keys"
 
-    if [ ! -x "$root/$script" ]; then
-        error "Script '$script' hasn't executable permission!"
-        exit 1
-    fi
-
-    script_cache="$cache_dir/$script"
-    mkdir -p "$script_cache"
-
-    (
-        export SCRIPT_CACHE_DIR="$script_cache"
-
-        . "$root/_common"
-
-        if [ -f "$root/_keys" ]; then
-            . "$root/_keys"
-        fi
-
-        . "$root/$script"
-    )
-
-    # WARNING: Do not remove!
-    #
-    # Never should be echoed after script execution. Immediately exit the runner
-    # script!
-    #
-    # If some script call another script (e.g. weather calls location) through
-    # this script (_scripter) the output of this script (_scripter) will be
-    # passed to caller script alongside with callee script output.
-    exit $?
-}
-
-_run_script "$@"
-
-# vim: ft=sh
+# The script is this process
+. "$root/$script"
