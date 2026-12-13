@@ -85,8 +85,8 @@ _set() { # dir value: N, N%, +N[%], -N[%]
     fi
 
     case $sign in
-        +) new=$(( current + number )) ;;
-        -) new=$(( current - number )) ;;
+        +) new=$(( cur + number )) ;;
+        -) new=$(( cur - number )) ;;
         *) new=$number ;;
     esac
     [ "$new" -lt 0 ] && new=0
