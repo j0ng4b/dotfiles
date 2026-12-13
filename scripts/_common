@@ -1,47 +1,26 @@
 #!/usr/bin/env sh
+# Helpers shared by all scripts.
 
-# Log functions
 error() { printf '\033[31m[Error]\033[0m %s\n'   "$*" >&2; }
 warn()  { printf '\033[33m[Warning]\033[0m %s\n' "$*" >&2; }
 info()  { printf '\033[32m[Info]\033[0m %s\n'    "$*" >&2; }
 
-# Helper functions
-get_dotfiles_root() {
-    test_dir=$(cd "$(dirname "$1")" && pwd)
-
-    while [ "$test_dir" != "/" ]; do
-        [ -x "$test_dir/dotfile" ] && echo "$test_dir" && return 0
-        test_dir=$(dirname "$test_dir")
-    done
-
-    error "Can't find dotfiles root from: $1"
-    return 1
+# Usage: notify <title> [body] [notify-send options...]
+notify() {
+    command -v notify-send >/dev/null || return 0
+    notify-send -a "scripter-$script" "$@"
 }
 
-can_call_api() {
-    timefile="$1"
-    now=$(date +%s)
-
-    [ ! -f "$timefile" ] && echo 0 > "$timefile"
-
-    last=$(cat "$timefile")
-    [ -z "$last" ] && last=0
-
-    diff=$(( now - last ))
-
-    if [ "$diff" -ge 600 ]; then
-        echo "$now" > "$timefile"
-        return 0
-    else
-        return 1
+# Usage: fetch_cached <url> <cache_file> <max_age_minutes>
+# Falls back to the stale cache when the request fails
+fetch_cached() {
+    if [ ! -s "$2" ] || [ -n "$(find "$2" -mmin +"$3")" ]; then
+        if curl -fsS --max-time 10 "$1" -o "$2.$$"; then
+            mv "$2.$$" "$2"
+        else
+            rm -f "$2.$$"
+        fi
     fi
-}
 
-str_contains() {
-    case $1 in
-        *"$2"*) return 0 ;;
-        *) return 1 ;;
-    esac
+    [ -s "$2" ] && cat "$2"
 }
-
-# vim: ft=sh
