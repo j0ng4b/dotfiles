@@ -1,88 +1,41 @@
 #!/usr/bin/env sh
+# Starts session services, skipping the ones already running.
 
-run() {
-    match=""
-    if [ "$1" = "--match" ] || [ "$1" = "-m" ]; then
-        shift
-        match="$1"
-        shift
-    fi
-
-    cmd="$1"; shift
-    bin=$(basename "$cmd")
-
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-        warn "autostart: command not found: '$cmd'"
-        return 1
-    fi
-
-    if [ -n "$match" ]; then
-        if pgrep -f "$match" >/dev/null 2>&1; then
-            warn "autostart: '$match' already running, skipping"
-            return 0
-        fi
+# Usage: start <command> [args...]
+start() {
+    if pgrep -f "(^|[ /])$*\$" >/dev/null; then
+        warn "autostart: already running: $*"
+    elif command -v "$1" >/dev/null; then
+        info "autostart: starting $*"
+        "$@" &
     else
-        if pgrep -x "$bin" >/dev/null 2>&1; then
-            warn "autostart: '$bin' already running, skipping"
-            return 0
-        fi
+        warn "autostart: command not found: $1"
     fi
-
-    info "autostart: starting '$bin $*'"
-    "$cmd" "$@" &
 }
 
-## Start dbus user session
-run --match "dbus-daemon --session" dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS"
+# Restarts foot server when it exits.
+# USR1 stops the restart loop
+keep_foot_server() {
+    stop=false
+    trap 'stop=true' USR1
 
+    while [ "$stop" = false ]; do
+        foot --server &
 
-## Start pipewire
-
-# With this PipeWire will automatic start pipewire-pulse and WirePlumber
-# if the PipeWire configuration is installed on setup
-run pipewire
-
-
-## Start removable media automount
-run udiskie
-
-
-## Start foot server and always restart if closed
-(
-    if pgrep -f "foot --server" >/dev/null 2>&1; then
-        warn "autostart: 'foot server' already running, skipping"
-        exit 0
-    fi
-
-    stop_restart=0
-    trap 'stop_restart=1' USR1
-
-    info "autostart: starting 'foot server'"
-    while true; do
-        if [ -n "$WAYLAND_DISPLAY" ]; then
-            foot --server &
-            wait $!
-            exit_code=$?
-
-            [ "$stop_restart" -eq 1 ] \
-                && info "autostart: 'foot server' restart stopped" \
-                && break
-
-            info "autostart: 'foot server' exited (code $exit_code), restarting..."
-        else
-            warn "autostart: 'WAYLAND_DISPLAY' not set, waiting..."
-        fi
-
+        wait $!
         sleep 2
     done
-) &
+}
 
+pgrep -f "dbus-daemon .*--session" >/dev/null ||
+    start dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS"
 
-## Start color temperature adjuster
-sh "$root/_scripter" color-temperature run &
+start pipewire   # also starts pipewire-pulse and wireplumber, if configured
+start udiskie
 
+if [ -n "$WAYLAND_DISPLAY" ] && ! pgrep -f "foot --server" >/dev/null; then
+    keep_foot_server &
+fi
 
-## Start color re-loader
-sh "$root/_scripter" color-reloader run &
-
-# vim: ft=sh
+start sh "$root/_scripter" color-temperature run
+start sh "$root/_scripter" color-reloader run
