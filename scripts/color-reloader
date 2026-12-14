@@ -146,7 +146,7 @@ _targets() {
             if [ -f "$base_dir/reloaders/$reloader" ]; then
                 echo "$reloader"
             else
-                warn "color-reloader: unknown reloader '$n'"
+                warn "color-reloader: unknown reloader '$reloader'"
             fi
         done
         return 0
@@ -231,7 +231,7 @@ _cmd_set() {
 _daemon_running() {
     [ -f "$pidfile" ] || return 1
     pid="$(cat "$pidfile")"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+    [ -n "$pid" ] && grep -qa color-reloader "/proc/$pid/cmdline" 2>/dev/null
 }
 
 # Optional: re-applies whenever the theme file changes. Not needed if always
@@ -265,7 +265,7 @@ _cmd_watch() {
         # Any event in the dir only wakes us up; the content comparison above
         # decides whether something really changed. The timeout is a safety net
         # for events that happen between the check and the next wait.
-        inotifywait --quiet --timeout 300 \
+        setpriv --pdeathsig TERM inotifywait --quiet --timeout 300 \
             --event close_write --event moved_to "$theme_dir" >/dev/null 2>&1 &
         inotify_pid=$!
         wait "$inotify_pid" || sleep 1
