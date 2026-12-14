@@ -24,7 +24,7 @@ export SCRIPT_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/scripter/$script"
 mkdir -p "$SCRIPT_CACHE_DIR"
 
 # Process name shown by ps/btop (truncated to 15 chars)
-printf 'scripter-%s' "$script" > "/proc/$$/comm"
+printf 's-%s' "$script" > "/proc/$$/comm"
 
 [ -f "$root/_keys" ] && . "$root/_keys"
 
