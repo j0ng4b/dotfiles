@@ -1,59 +1,69 @@
 #!/usr/bin/env sh
 
-# Real screenshot path
-pictures_dir="$(xdg-user-dir PICTURES)"
+clipboard=false
+[ "$1" = --clipboard ] && clipboard=true && shift
 
-if [ -z "$pictures_dir" ]; then
-    if [ -d "$HOME/Imagens" ]; then
-        pictures_dir="$HOME/Imagens"
-    else
-        pictures_dir="$HOME/Pictures"
-    fi
-fi
-
-screenshot_path="${pictures_dir}/$(date +'Screenshot-%d%m%Y-%H%M%S.png')"
-
-# Pretty screenshot path used on notification
-pretty_path="$(echo $screenshot_path | sed -e "s|$HOME|~|g")"
-
-message="Screenshot saved"
-
-if [ "$1" = "--clipboard" ]; then
-    message="$message to clipboard"
-
-    screenshot_path="-"
-    pretty_path=""
-
-    clipboard_screenshot_path="/tmp/clipboard_screenshot"
-    clipboard="| wl-copy -t image/png; wl-paste -t image/png > $clipboard_screenshot_path"
-
-    shift
-fi
-
-case $1 in
-    # Take a screenshot of entire screen
-    screen)
-        eval "grim $screenshot_path $clipboard"
-        ;;
-
-    # Take a screenshot of a selected area
-    area)
-        geometry="$(slurp -d)"
-        if [ $? -gt 0 ]; then
-            notify-send -w -a "scripter-screenshot" "Screenshot aborted" ""
-            exit 1
+if [ "$clipboard" = true ]; then
+    file="${XDG_RUNTIME_DIR:-/tmp}/screenshot.png"
+    rm -f "$file"
+else
+    dir=$(xdg-user-dir PICTURES 2> /dev/null)
+    if [ -z "$dir" ]; then
+        if [ -d "$HOME/Imagens" ]; then
+            dir="$HOME/Imagens"
+        else
+            dir="$HOME/Pictures"
         fi
+    fi
 
-        eval "grim -g \"$geometry\" $screenshot_path $clipboard"
-        ;;
+    file="$dir/Screenshot-$(date +%d%m%Y-%H%M%S).png"
+fi
 
-    *)
-        error "Invalid command $1!"
-        exit 1
-        ;;
-esac
+_window_niri() {
+    id=$(niri msg --json pick-window | jq '.id // empty')
+    [ -n "$id" ] || return 1
+    grim -T "$id" "$file"
+}
 
-# Send screenshot notification
-[ -n "$clipboard_screenshot_path" ] && screenshot_path="$clipboard_screenshot_path"
-notify-send -w -a "scripter-screenshot" -i $screenshot_path "$message" "$pretty_path"
+_window_mango() {
+    geometry=$(mmsg get focusing-client | jq -r '"\(.x),\(.y) \(.width)x\(.height)"') || return 1
+    grim -g "$geometry" "$file"
+}
 
+_capture() {
+    case $1 in
+        screen) grim "$file" ;;
+
+        area)
+            geometry=$(slurp -d) || return 1
+            grim -g "$geometry" "$file"
+            ;;
+
+        window)
+            if [ -n "$NIRI_SOCKET" ]; then
+                _window_niri
+            else
+                _window_mango
+            fi
+            ;;
+
+        *)
+            echo "Usage: scripter screenshot [--clipboard] screen|area|window" >&2
+            exit 1
+            ;;
+    esac
+}
+
+if ! _capture "$1"; then
+    notify "Screenshot aborted"
+    exit 1
+fi
+
+if [ "$clipboard" = true ]; then
+    wl-copy -t image/png < "$file"
+    notify "Screenshot copied to clipboard" "" -i "$file"
+else
+    notify "Screenshot saved" "$file" -i "$file"
+fi
+
+# vim: ft=sh

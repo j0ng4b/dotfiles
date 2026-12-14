@@ -1,583 +1,151 @@
 #!/usr/bin/env sh
 
-# Cache
-cache_dir="$SCRIPT_CACHE_DIR"
+iface=""
+for dir in /sys/class/net/wl*; do
+    [ -e "$dir" ] && iface=${dir##*/} && break
+done
 
-cache_dir_wifi="$cache_dir/wifi"
-cache_wifi_interface="$cache_dir_wifi/interface"
-cache_wifi_power="$cache_dir_wifi/power"
-cache_wifi_signal_level="$cache_dir_wifi/signal_level"
-
-if [ -z "$cache_dir" ]; then
-    exit 1
-fi
-
-## WiFi
-mkdir -p "$cache_dir_wifi"
-
-# Initial interface name
-if [ ! -s "$cache_wifi_interface" ]; then
-    interface=$(find /sys/class/net \( -name "wlan*" -o -name "wl*" \) -exec basename {} \; | head -n 1)
-
-    if [ -n "$interface" ]; then
-        printf '%s\n' "$interface" > "$cache_wifi_interface"
-    else
-        : > "$cache_wifi_interface"
-    fi
-fi
-
-# Initial power state
-if [ ! -s "$cache_wifi_power" ]; then
-    printf '%s\n' "on" > "$cache_wifi_power"
-fi
-
-# Initial signal level
-if [ ! -s "$cache_wifi_signal_level" ]; then
-    : > "$cache_wifi_signal_level"
-
-    for i in $(seq 1 5); do
-        echo -50 >> "$cache_wifi_signal_level"
-    done
-fi
-
-##
-## Backend detection
-##
-
-_detect_wifi_backend() {
-    if command -v nmcli >/dev/null 2>&1; then echo "nmcli"
-    elif command -v iwctl >/dev/null 2>&1; then echo "iwctl"
-    elif command -v wpa_cli >/dev/null 2>&1; then echo "wpa"
-    else echo "none"
-    fi
+_clean() {
+    sed 's/\x1b\[[0-9;]*m//g'
 }
 
-_wifi_op() {
-    op="$1"; shift
-    "_wifi_${op}_${wifi_backend}" "$@"
+_field() {
+    sed -nE "s/^[ *]*$1 +(.*[^ ]) *$/\1/p"
 }
 
-_wifi_interface() {
-    if [ -f "$cache_wifi_interface" ]; then
-        cat "$cache_wifi_interface"
-    else
-        find /sys/class/net \( -name "wlan*" -o -name "wl*" \) -exec basename {} \; | head -1
-    fi
+_online() {
+    ping -c 1 -W 1 1.1.1.1 >/dev/null 2>&1
 }
 
+_known_networks() {
+    iwctl known-networks list | _clean |
+        sed -E '1,4d; s/^ +//; s/ +(psk|open|8021x)( .*)?$//; /^$/d'
+}
 
-##
-## WiFi — nmcli backend
-##
-
-_wifi_status_nmcli() {
-    iface="$(_wifi_interface)"
-    [ -z "$iface" ] && echo '{"enable": 0, "state": "unknown"}' && return
-
-    connected=$(nmcli -g GENERAL.STATE device show "$iface" 2>/dev/null | grep -c "connected")
-
-    if [ "$connected" -eq 0 ]; then
+_wifi_status() {
+    powered=$(iwctl device "$iface" show | _clean | _field Powered)
+    if [ "$powered" != on ]; then
         echo '{"enable": 0, "state": "unknown"}'
         return
     fi
 
-    name=$(nmcli -g GENERAL.CONNECTION device show "$iface" 2>/dev/null)
-    signal=$(nmcli -g IN-USE,SIGNAL device wifi list ifname "$iface" 2>/dev/null | \
-        grep '^\*' | head -1 | cut -d: -f2)
-    signal_level=$(( -100 + signal / 2 ))
-
-    _net_check_connection && state="noconnection" || state="connected"
-
-    printf '{"enable": 1, "state": "%s", "signal_level": %d, "name": "%s"}\n' \
-        "$state" "$signal_level" "$name"
-}
-
-_wifi_list_nmcli() {
-    iface="$(_wifi_interface)"
-    nmcli -g IN-USE,SSID,SIGNAL,SECURITY device wifi list ifname "$iface" 2>/dev/null | \
-    while IFS=: read -r inuse ssid signal security; do
-        [ -z "$ssid" ] && continue
-        current='false'
-        [ "$inuse" = "*" ] && current='true'
-        saved='false'
-        nmcli -g NAME connection show 2>/dev/null | grep -qxF "$ssid" && saved='true'
-        signal_level=$(( -100 + signal / 2 ))
-        printf '%d|%s|%s|%s|%s\n' "$signal_level" "$ssid" "$current" "$security" "$saved"
-    done | sort -t'|' -k1 -rn
-}
-
-_wifi_list_saved_nmcli() {
-    nmcli -g NAME,TYPE connection show | grep wireless | cut -d: -f1 | \
-    while read -r ssid; do
-        printf '{"ssid": "%s", "saved": true}\n' "$ssid"
-    done
-}
-
-_wifi_connect_nmcli() {
-    ssid="$1"
-    password="$2"
-
-    if nmcli -g NAME connection show 2>/dev/null | grep -qxF "$ssid"; then
-        nmcli connection up "$ssid" >/dev/null
-    elif [ -n "$password" ]; then
-        nmcli device wifi connect "$ssid" password "$password" >/dev/null
-    else
-        return 1
-    fi
-}
-
-_wifi_disconnect_nmcli() {
-    iface="$(_wifi_interface)"
-    nmcli device disconnect "$iface" >/dev/null
-}
-
-_wifi_forget_nmcli() {
-    ssid="$1"
-    [ -z "$ssid" ] && error "network: no SSID provided" && return 1
-    nmcli connection delete "$ssid" >/dev/null
-    info "network: forgot '$ssid'"
-}
-
-_wifi_power_nmcli() {
-    nmcli radio wifi "$1" >/dev/null
-    echo "$1" > "$cache_wifi_power"
-}
-
-
-##
-## WiFi — iwctl backend
-##
-
-_wifi_status_iwctl() {
-    iface="$(_wifi_interface)"
-    [ -z "$iface" ] && echo '{"enable": 0, "state": "unknown"}' && return
-
-    iwctl_output=$(iwctl station "$iface" show 2>/dev/null)
-    state_raw=$(echo "$iwctl_output" | sed -ne 's/.*State\s*\(.*\)/\1/p' | tr -d ' ')
-
-    if [ "$state_raw" != "connected" ]; then
-        echo '{"enable": 0, "state": "unknown"}'
+    info=$(iwctl station "$iface" show | _clean)
+    if [ "$(echo "$info" | _field State)" != connected ]; then
+        echo '{"enable": 1, "state": "unknown"}'
         return
     fi
 
-    name=$(echo "$iwctl_output" | sed '1,6d;8,$d;s/.*network\s*//;s/\s*$//')
-    signal_level=$(echo "$iwctl_output" | sed -n '/AverageRSSI/s/.*\(-[0-9]*\).*/\1/p')
+    name=$(echo "$info" | _field "Connected network")
+    signal=$(echo "$info" | _field AverageRSSI)
+    signal=${signal%% *}   # remove the "dBm"
 
-    _net_check_connection && state="noconnection" || state="connected"
+    state=noconnection
+    _online && state=connected
 
-    printf '{"enable": 1, "state": "%s", "signal_level": %d, "name": "%s"}\n' \
-        "$state" "${signal_level:-0}" "$name"
+    jq -nc --arg state "$state" --arg name "$name" --argjson signal "${signal:--100}" \
+        '{enable: 1, state: $state, signal_level: $signal, name: $name}'
 }
 
-_wifi_list_iwctl() {
-    iface="$(_wifi_interface)"
-
-    iwctl station "$iface" scan >/dev/null
+_wifi_list() {
+    iwctl station "$iface" scan >/dev/null 2>&1
     sleep 1
 
-    saved_networks="|$(iwctl known-networks list \
-        | sed -e '1,4d' -e 's/\x1b\[[0-9;]*m//g' -e 's/^[ \t]*//g' -e 's/[ ]\{3,\}.*$//' \
-        | tr '\n' '|')"
+    saved=$(_known_networks | jq -Rnc '[inputs]')
 
-    iwctl station "$iface" get-networks 2>/dev/null \
-        | sed -e '1,4d' -e 's/\x1b\[[0-9;]*m//g' \
-        | while IFS= read -r network; do
-            [ -z "$network" ] && continue
+    iwctl station "$iface" get-networks rssi-dbms | _clean |
+        awk 'NR > 4 && NF >= 3 {
+            current = ($1 == ">")
+            sub(/^[ \t]*(>[ \t]+)?/, "")
+            security = $(NF-1)
+            signal = $NF
+            sub(/[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]*$/, "")
+            printf "%s\t%s\t%s\t%d\n", $0, security, signal, current
+        }' |
+        jq -Rnc --argjson saved "$saved" '
+            [ inputs | split("\t") | {
+                ssid: .[0],
+                security: ({psk: "wpa", "8021x": "enterprise"}[.[1]] // .[1]),
 
-            strength=$(echo "$network" | tr -s ' ' | sed -e 's/^[ \t>]*//' -e 's/^>* *//' | cut -d' ' -f3)
-            [ -z "$strength" ] && continue
+                # iwd may report hundredths of dBm
+                signal_level: (.[2] | tonumber | if . < -200 then . / 100 | round else . end),
 
-            case "$strength" in
-                "****") signal_level="-50" ;;
-                "***")  signal_level="-60" ;;
-                "**")   signal_level="-75" ;;
-                "*")    signal_level="-85" ;;
-                *)      signal_level="-100" ;;
-            esac
-
-            current='false'
-            echo "$network" | grep -q '>' && current='true'
-
-            ssid=$(echo "$network" | sed -e 's/^[ \t>]*//' -e 's/[ ]\{3,\}.*$//')
-            [ -z "$ssid" ] && continue
-
-            security='open'
-            case "$network" in
-                *'   psk   '*)   security='wpa' ;;
-                *'   8021x   '*) security='enterprise' ;;
-            esac
-
-            saved='false'
-            str_contains "$saved_networks" "|$ssid|" && saved='true'
-
-            echo "$signal_level|$ssid|$current|$security|$saved"
-        done | sort -t'|' -k1 -rn
+                current: (.[3] == "1"),
+                saved: (.[0] | IN($saved[]))
+            } ] | sort_by(-.signal_level)'
 }
 
-_wifi_list_saved_iwctl() {
-    iwctl known-networks list | sed -e '1,4d' \
-        -e 's/\x1b\[[0-9;]*m//g' \
-        -e 's/^[ \t]*//' \
-        -e 's/[ ]\{3,\}.*$//' | \
-    while read -r ssid; do
-        [ -z "$ssid" ] && continue
-        printf '{"ssid": "%s", "saved": true}\n' "$ssid"
-    done
-}
-
-_wifi_connect_iwctl() {
-    ssid="$1"
-    password="$2"
-    iface="$(_wifi_interface)"
-
-    if [ -n "$password" ]; then
-        iwctl --passphrase "$password" station "$iface" connect "$ssid" >/dev/null
+_wifi_connect() { # ssid [password]
+    if [ -n "$2" ]; then
+        iwctl --passphrase "$2" station "$iface" connect "$1"
     else
-        iwctl station "$iface" connect "$ssid" >/dev/null
+        # --dont-ask avoids hanging on a password prompt
+        iwctl --dont-ask station "$iface" connect "$1"
     fi
 }
 
-_wifi_disconnect_iwctl() {
-    iface="$(_wifi_interface)"
-    iwctl station "$iface" disconnect >/dev/null
+_wifi_toggle() {
+    powered=$(iwctl device "$iface" show | _clean | _field Powered)
+    [ "$powered" = off ] && new=on
+    iwctl device "$iface" set-property Powered "${new:-off}"
 }
 
-_wifi_forget_iwctl() {
-    ssid="$1"
-    [ -z "$ssid" ] && error "network: no SSID provided" && return 1
-    iwctl known-networks "$ssid" forget >/dev/null
-    info "network: forgot '$ssid'"
-}
+_ethernet_status() {
+    for dir in /sys/class/net/en* /sys/class/net/eth*; do
+        [ -e "$dir/operstate" ] || continue
 
-_wifi_power_iwctl() {
-    iface="$(_wifi_interface)"
-    iwctl device "$iface" set-property Powered "$1" >/dev/null
-    echo "$1" > "$cache_wifi_power"
-}
+        read -r operstate < "$dir/operstate"
+        [ "$operstate" = up ] || continue
 
+        state=noconnection
+        _online && state=connected
 
-##
-## WiFi — wpa backend
-##
+        jq -nc --arg state "$state" --arg iface "${dir##*/}" \
+            '{enable: 1, state: $state, interface: $iface}'
 
-_wifi_status_wpa() {
-    iface="$(_wifi_interface)"
-    [ -z "$iface" ] && echo '{"enable": 0, "state": "unknown"}' && return
-
-    wpa_state=$(wpa_cli -i "$iface" status 2>/dev/null | grep '^wpa_state=' | cut -d= -f2)
-
-    if [ "$wpa_state" != "COMPLETED" ]; then
-        echo '{"enable": 0, "state": "unknown"}'
         return
-    fi
-
-    name=$(wpa_cli -i "$iface" status 2>/dev/null | grep '^ssid=' | cut -d= -f2)
-    signal_level=$(wpa_cli -i "$iface" signal_poll 2>/dev/null | grep '^RSSI=' | cut -d= -f2)
-
-    _net_check_connection && state="noconnection" || state="connected"
-
-    printf '{"enable": 1, "state": "%s", "signal_level": %d, "name": "%s"}\n' \
-        "$state" "${signal_level:-0}" "$name"
-}
-
-_wifi_list_wpa() {
-    iface="$(_wifi_interface)"
-    temp_file=$(mktemp)
-
-    wpa_cli -i "$iface" scan >/dev/null
-    sleep 0.5
-
-    wpa_cli -i "$iface" scan_results 2>/dev/null \
-        | sed -ne '2,$s/.*\(-[0-9]*\)\s\+\[.*\]\s\+\(.*\)/\1|\2/p' \
-        | while IFS='|' read -r signal ssid; do
-            [ -z "$ssid" ] && continue
-            current='false'
-            wpa_cli -i "$iface" status 2>/dev/null | grep -q "^ssid=$ssid$" && current='true'
-            saved='false'
-            wpa_cli -i "$iface" list_networks 2>/dev/null | grep -q "$ssid" && saved='true'
-            echo "$signal|$ssid|$current|open|$saved" >> "$temp_file"
-        done
-
-    sort -t'|' -k1 -rn "$temp_file"
-    rm -f "$temp_file"
-}
-
-_wifi_list_saved_wpa() {
-    iface="$(_wifi_interface)"
-    wpa_cli -i "$iface" list_networks 2>/dev/null | sed -ne '2,$p' | \
-    while IFS='	' read -r _ ssid _; do
-        [ -z "$ssid" ] && continue
-        printf '{"ssid": "%s", "saved": true}\n' "$ssid"
-    done
-}
-
-_wifi_connect_wpa() {
-    ssid="$1"
-    password="$2"
-    iface="$(_wifi_interface)"
-
-    # Verifica se já está salva
-    if wpa_cli -i "$iface" list_networks 2>/dev/null | grep -q "$ssid"; then
-        id=$(wpa_cli -i "$iface" list_networks | grep "$ssid" | cut -f1)
-        wpa_cli -i "$iface" select_network "$id" >/dev/null
-        return
-    fi
-
-    [ -z "$password" ] && return 1
-
-    _wifi_disconnect_wpa
-
-    id=$(wpa_cli -i "$iface" add_network | tail -1)
-    wpa_cli -i "$iface" set_network "$id" ssid "\"$ssid\"" >/dev/null
-    wpa_cli -i "$iface" set_network "$id" psk "\"$password\"" >/dev/null
-    wpa_cli -i "$iface" set_network "$id" priority 10 >/dev/null
-    wpa_cli -i "$iface" enable_network "$id" >/dev/null
-    wpa_cli -i "$iface" reconnect >/dev/null
-    wpa_cli -i "$iface" save_config >/dev/null
-}
-
-_wifi_disconnect_wpa() {
-    iface="$(_wifi_interface)"
-    id=$(wpa_cli -i "$iface" list_networks 2>/dev/null \
-        | grep '\[CURRENT\]' | cut -f1)
-    [ -n "$id" ] && wpa_cli -i "$iface" disable_network "$id" >/dev/null
-    wpa_cli -i "$iface" disconnect >/dev/null
-}
-
-_wifi_forget_wpa() {
-    ssid="$1"
-    iface="$(_wifi_interface)"
-    [ -z "$ssid" ] && error "network: no SSID provided" && return 1
-
-    id=$(wpa_cli -i "$iface" list_networks 2>/dev/null | grep "$ssid" | cut -f1)
-    [ -z "$id" ] && error "network: '$ssid' not found" && return 1
-
-    wpa_cli -i "$iface" remove_network "$id" >/dev/null
-    wpa_cli -i "$iface" save_config >/dev/null
-    info "network: forgot '$ssid'"
-}
-
-_wifi_power_wpa() {
-    error "network: wifi power control not supported by wpa_supplicant"
-    return 1
-}
-
-
-##
-## Common utilities
-##
-
-_net_check_connection() {
-    for url in google.com duckduckgo.com wikipedia.org; do
-        ping -c 1 -W 1 "$url" >/dev/null 2>&1 && return 1
-    done
-    return 0
-}
-
-_wifi_list_to_json() {
-    comma=false
-    printf '['
-    while IFS='|' read -r signal_level ssid current security saved; do
-        [ -z "$ssid" ] && continue
-        [ "$comma" = "true" ] && printf ','
-        printf '{"ssid": "%s", "current": %s, "saved": %s, "security": "%s", "signal_level": %d}' \
-            "$ssid" "$current" "$saved" "$security" "$signal_level"
-        comma=true
-    done
-    printf ']\n'
-}
-
-_wifi_saved_to_json() {
-    comma=false
-    printf '['
-    while IFS= read -r line; do
-        [ -z "$line" ] && continue
-        [ "$comma" = "true" ] && printf ','
-        printf '%s' "$line"
-        comma=true
-    done
-    printf ']\n'
-}
-
-##
-## Ethernet
-##
-
-_eth_status() {
-    interfaces=$(find /sys/class/net \( -name "en*" -o -name "eth*" \) -exec basename {} \;)
-
-    for iface in $interfaces; do
-        operstate=$(cat "/sys/class/net/$iface/operstate" 2>/dev/null)
-        if [ "$operstate" = "up" ]; then
-            _net_check_connection && state="noconnection" || state="connected"
-            printf '{"enable": 1, "state": "%s", "interface": "%s"}\n' "$state" "$iface"
-            return
-        fi
     done
 
     echo '{"enable": 0, "state": "unknown"}'
 }
 
-_eth_power() {
-    cmd="$1"
-    if [ "$wifi_backend" != "nmcli" ]; then
-        error "network: ethernet on/off requires nmcli"
-        return 1
-    fi
-    nmcli networking "$cmd" >/dev/null
-}
-
-
-##
-## Interface management
-##
-
-_wifi_iface_list() {
-    interfaces=$(find /sys/class/net \( -name "wlan*" -o -name "wl*" \) -exec basename {} \;)
-    [ -z "$interfaces" ] && error "network: no WiFi interfaces found" && exit 1
-
-    comma=false
-    printf '['
-    for iface in $interfaces; do
-        [ "$comma" = "true" ] && printf ','
-        printf '"%s"' "$iface"
-        comma=true
-    done
-    printf ']\n'
-}
-
-_wifi_iface_get() {
-    echo "$(_wifi_interface)"
-}
-
-_wifi_iface_set() {
-    iface="$1"
-    [ -z "$iface" ] && error "network: no interface name provided" && exit 1
-    [ "$iface" = "$(_wifi_interface)" ] && exit 0
-    [ ! -d "/sys/class/net/$iface" ] && error "network: interface '$iface' not found" && exit 1
-
-    echo "$iface" > "$cache_wifi_interface"
-    info "network: interface set to '$iface'"
-}
-
-
-##
-## Entry point
-##
-
 _usage() {
-    cat <<EOF
-Usage: scripter network <command> [options]
-
-Commands:
-  wifi status                     Show current WiFi status
-  wifi list [--saved]             List available networks (--saved: only saved networks)
-  wifi connect <ssid> [password]  Connect to a network
-  wifi disconnect                 Disconnect from current network
-  wifi forget <ssid>              Forget a saved network
-  wifi on | off | toggle          Enable/disable WiFi
-  wifi interface list             List available WiFi interfaces
-  wifi interface get              Show current WiFi interface
-  wifi interface set <iface>      Set WiFi interface
-
-  ethernet status                 Show current ethernet status
-  ethernet on | off | toggle      Enable/disable ethernet (requires nmcli)
-
-Backend: $wifi_backend
-EOF
+    echo "Usage: scripter network wifi status|list [--saved]|toggle|disconnect" >&2
+    echo "       scripter network wifi connect <ssid> [password] | forget <ssid>" >&2
+    echo "       scripter network ethernet status" >&2
+    exit 1
 }
 
-wifi_backend=$(_detect_wifi_backend)
+if [ "$1 $2" = "ethernet status" ]; then
+    _ethernet_status
+    exit
+fi
 
-case $1 in
-    help | --help | -h)
-        _usage
+[ "$1" = wifi ] || _usage
+if [ -z "$iface" ]; then
+    error "network: no WiFi interface"
+    exit 1
+fi
+
+case $2 in
+    status) _wifi_status ;;
+
+    list)
+        if [ "$3" = --saved ]; then
+            _known_networks | jq -Rnc '[inputs | {ssid: ., saved: true}]'
+        else
+            _wifi_list
+        fi
         ;;
 
-    wifi)
-        [ "$wifi_backend" = "none" ] && error "network: no WiFi backend found" && exit 1
+    connect) _wifi_connect "$3" "$4" ;;
 
-        case $2 in
-            status)
-                _wifi_op status
-                ;;
+    disconnect) iwctl station "$iface" disconnect ;;
 
-            list)
-                case $3 in
-                    --saved | "")
-                        case $3 in
-                            --saved) _wifi_op list_saved | _wifi_saved_to_json ;;
-                            *)       _wifi_op list | _wifi_list_to_json ;;
-                        esac
-                        ;;
-                    *)
-                        error "network: unknown list option '$3'"
-                        _usage
-                        exit 1
-                        ;;
-                esac
-                ;;
+    forget) iwctl known-networks "$3" forget ;;
 
-            connect)
-                _wifi_op connect "$3" "$4"
-                ;;
+    toggle) _wifi_toggle ;;
 
-            forget)
-                _wifi_op forget "$3"
-                ;;
-
-            on | off)
-                _wifi_op power "$2"
-                ;;
-
-            toggle)
-                current=$(cat "$cache_wifi_power" 2>/dev/null)
-                [ "$current" = "off" ] && _wifi_op power "on" || _wifi_op power "off"
-                ;;
-
-            interface)
-                case $3 in
-                    list) _wifi_iface_list ;;
-                    get)  _wifi_iface_get ;;
-                    set)  _wifi_iface_set "$4" ;;
-                    *)    error "network: unknown interface command '$3'"; _usage; exit 1 ;;
-                esac
-                ;;
-
-            *)
-                error "network: unknown wifi command '$2'"
-                _usage
-                exit 1
-                ;;
-        esac
-        ;;
-
-    ethernet)
-        case $2 in
-            status)
-                _eth_status
-                ;;
-
-            on | off)
-                _eth_power "$2"
-                ;;
-
-            toggle)
-                _eth_power toggle
-                ;;
-
-            *)
-                error "network: unknown ethernet command '$2'"
-                _usage
-                exit 1
-                ;;
-        esac
-        ;;
-
-    *)
-        error "network: unknown command '$1'"
-        _usage
-        exit 1
-        ;;
+    *) _usage ;;
 esac
 
+# vim: ft=sh

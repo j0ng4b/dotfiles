@@ -1,80 +1,25 @@
 #!/usr/bin/env sh
+# Current weather from wttr.in, cached for 10 minutes.
 
-cache_dir=$SCRIPT_CACHE_DIR
-
-cache_time="$cache_dir/time"
-cache_json="$cache_dir/json"
-
-[ -n "$cache_dir" ] || exit 1
-
-mkdir -p "$cache_dir"
-touch "$cache_time" "$cache_json"
-
-_get() {
-    # NOTE: location script will block until it can fetch location data
-    LAT=$(sh "$root/_scripter" location latitude)
-    LON=$(sh "$root/_scripter" location longitude)
-
-    url="https://wttr.in/${LAT},${LON}?format=j1"
-
-    json=$(cat "$cache_json")
-    if [ -z "$json" ]; then
-        json=$(curl -fsSL "$url" | tee "$cache_json")
-    elif can_call_api "$cache_time"; then
-        json=$(curl -fsSL "$url" | tee "$cache_json")
-    fi
-
-    printf '%s\n' "$json"
+[ "$1" = status ] || {
+    error "Usage: scripter weather status"
+    exit 1
 }
 
-case "$1" in
-    temperature)
-        _get | jq -r '.current_condition[0].temp_C'
-        ;;
+lat=$(sh "$root/_scripter" location lat)
+lon=$(sh "$root/_scripter" location lon)
+[ -n "$lat" ] && [ -n "$lon" ] || exit 1
 
-    description)
-        _get | jq -r '.current_condition[0].weatherDesc[0].value'
-        ;;
+json=$(fetch_cached "https://wttr.in/$lat,$lon?format=j1" "$SCRIPT_CACHE_DIR/weather.json" 10) || {
+    exit 1
+}
 
-    icon)
-        case "$(_get | jq -r '.current_condition[0].weatherCode')" in
-            113) icon='󰖨' ;;  # Sunny
+echo "$json" | jq -c '.current_condition[0] as $now | {
+    temp_c: ($now.temp_C | tonumber),
+    feels_like_c: ($now.FeelsLikeC | tonumber),
+    description: $now.weatherDesc[0].value,
+    code: ($now.weatherCode | tonumber),
+    city: (.nearest_area[0].areaName[0].value // "")
+}'
 
-            116) icon='' ;;  # Partly cloudy
-            119|122) icon='' ;;  # Cloudy / Overcast
-
-            143|248|260) icon='' ;;  # Mist / Fog
-
-            176|263|266|293|296|299|302|305|308|311|314|317|353|356|359)
-                icon=''
-                ;;
-
-            179|182|185|227|230|281|284|320|323|326|329|332|335|338|350|362|365|368|371|374|377|392|395)
-                icon=''
-                ;;
-
-            200|386|389)
-                icon=''
-                ;;
-
-            *)
-                icon='?'
-                ;;
-        esac
-
-        printf '%s\n' "$icon"
-        ;;
-
-    status)
-        json=$(_get)
-        temp=$(echo "$json" | jq -r '.current_condition[0].temp_C')
-        feels=$(echo "$json" | jq -r '.current_condition[0].FeelsLikeC')
-        desc=$(echo "$json" | jq -r '.current_condition[0].weatherDesc[0].value')
-        code=$(echo "$json" | jq -r '.current_condition[0].weatherCode')
-        city=$(echo "$json" | jq -r '.nearest_area[0].areaName[0].value // ""')
-
-        printf '{"temp_c": %s, "feels_like_c": %s, "description": "%s", "code": %s, "city": "%s"}\n' \
-            "$temp" "$feels" "$desc" "$code" "$city"
-        ;;
-esac
-
+# vim: ft=sh
