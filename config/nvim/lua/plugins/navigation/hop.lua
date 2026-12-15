@@ -2,7 +2,10 @@ return {
     "smoka7/hop.nvim",
     config = function()
         local hop = require("hop")
-        local directions = require("hop.hint").HintDirection
+
+        local hint = require("hop.hint")
+        local positions = hint.HintPosition
+        local directions = hint.HintDirection
 
         hop.setup({
             keys = "asdghklqwertyuiopzxcvbnmfj",
@@ -28,6 +31,13 @@ return {
         map({ "n", "x" }, ";f", "<Cmd>HopNodes<CR>", "hop to node")
         map({ "n", "x" }, ";s", "<Cmd>HopPattern<CR>", "hop to pattern")
         map({ "n", "x" }, ";j", "<Cmd>HopVertical<CR>", "hop to location vertically")
+
+        map({ "n", "x" }, ";e", function()
+            hop.hint_words({
+                hint_position = positions.END,
+                hint_offset = 1,
+            })
+        end)
 
         map({ "" }, "f", function()
             hop.hint_char1({
