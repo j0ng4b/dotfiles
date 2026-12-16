@@ -97,6 +97,8 @@ return {
                 overlap = {
                     borders = true,
                 },
+
+                zindex = 45,
             },
 
             hide = {

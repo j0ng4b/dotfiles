@@ -6,7 +6,9 @@ return {
         {
             "<leader>eo",
             function()
-                require("oil").toggle_float()
+                require("oil").toggle_float(nil, {
+                    preview = {},
+                })
             end,
             desc = "Open oil in floating window",
         },
@@ -35,7 +37,7 @@ return {
             },
 
             float = {
-                padding = 2,
+                padding = 3,
 
                 max_width = 0.7,
                 max_height = 0.6,
@@ -50,12 +52,24 @@ return {
                     winblend = 10,
                 },
 
-                -- Fix: incline showing their window above oil float window.
-                override = function(config)
-                    return vim.tbl_extend("force", config, {
-                        zindex = 50,
-                    })
+                get_win_title = function(winid)
+                    local bufnr = vim.api.nvim_win_get_buf(winid)
+                    local dir = require("oil").get_current_dir(bufnr)
+                    if dir then
+                        return vim.fn.fnamemodify(dir, ":~:.")
+                    else
+                        return vim.api.nvim_buf_get_name(0)
+                    end
                 end,
+            },
+
+            preview_win = {
+                preview_method = "scratch",
+
+                win_options = {
+                    wrap = false,
+                    winblend = 10,
+                },
             },
 
             use_default_keymaps = false,
@@ -68,6 +82,9 @@ return {
                 ["s"] = { "actions.select", opts = { horizontal = true } },
                 ["S"] = { "actions.select", opts = { vertical = true } },
                 ["<CR>"] = "actions.select",
+
+                ["<Up>"] = "actions.preview_scroll_up",
+                ["<Down>"] = "actions.preview_scroll_down",
 
                 ["q"] = "actions.close",
                 ["<Esc>"] = "actions.close",
