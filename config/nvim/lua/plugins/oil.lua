@@ -48,6 +48,13 @@ return {
                     relativenumber = false,
                     colorcolumn = "",
                 },
+
+                -- Fix: incline showing their window above oil float window.
+                override = function(config)
+                    return vim.tbl_extend("force", config, {
+                        zindex = 50,
+                    })
+                end,
             },
 
             use_default_keymaps = false,
