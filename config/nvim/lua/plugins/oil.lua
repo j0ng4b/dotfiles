@@ -47,6 +47,7 @@ return {
                     number = false,
                     relativenumber = false,
                     colorcolumn = "",
+                    winblend = 10,
                 },
 
                 -- Fix: incline showing their window above oil float window.
@@ -62,7 +63,6 @@ return {
                 ["g?"] = { "actions.show_help", mode = "n" },
                 ["g."] = { "actions.toggle_hidden", mode = "n" },
 
-                ["<S-h>"] = "actions.parent",
                 ["<BS>"] = { "actions.parent", mode = "n" },
 
                 ["s"] = { "actions.select", opts = { horizontal = true } },
@@ -72,6 +72,8 @@ return {
                 ["q"] = "actions.close",
                 ["<Esc>"] = "actions.close",
                 ["<C-c>"] = "actions.close",
+
+                ["<C-p>"] = "actions.preview",
             },
         })
     end,
