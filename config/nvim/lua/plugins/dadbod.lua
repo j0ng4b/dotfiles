@@ -1,9 +1,29 @@
-local function close_dbout()
+local function find_dbout()
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
         local buf = vim.api.nvim_win_get_buf(win)
         if vim.bo[buf].filetype == "dbout" then
-            pcall(vim.api.nvim_win_close, win, true)
+            return win
         end
+    end
+
+    return nil
+end
+
+local function close_dbout()
+    local win = find_dbout()
+    if win then
+        vim.api.nvim_win_close(win, true)
+    else
+        vim.notify("Database result window not found!", vim.log.levels.INFO)
+    end
+end
+
+local function focus_dbout()
+    local win = find_dbout()
+    if win then
+        vim.api.nvim_set_current_win(win)
+    else
+        vim.notify("Database result window not found!", vim.log.levels.INFO)
     end
 end
 
@@ -31,21 +51,27 @@ return {
 
     keys = {
         {
-            "<leader>Do",
+            "<leader>so",
             "<cmd>DBUIToggle<cr>",
-            desc = "DB: toggle drawer",
+            desc = "toggle drawer",
         },
 
         {
-            "<leader>Da",
+            "<leader>sa",
             "<cmd>DBUIAddConnection<cr>",
-            desc = "DB: add connection",
+            desc = "add connection",
         },
 
         {
-            "<leader>Dc",
+            "<leader>sr",
+            focus_dbout,
+            desc = "focus result window",
+        },
+
+        {
+            "<leader>sc",
             close_dbout,
-            desc = "DB: close result window",
+            desc = "close result window",
         },
     },
 
@@ -116,17 +142,36 @@ return {
                     })
                 end
 
-                map("n", "<leader>De", "<Plug>(DBUI_ExecuteQuery)", "DB: execute query")
-                map("v", "<leader>De", "<Plug>(DBUI_ExecuteQuery)", "DB: execute query")
+                map("n", "<leader>se", "<Plug>(DBUI_ExecuteQuery)", "DB: execute query")
+                map("v", "<leader>se", "<Plug>(DBUI_ExecuteQuery)", "DB: execute query")
 
                 map("n", "<C-CR>", "vip<Plug>(DBUI_ExecuteQuery)", "DB: execute query under cursor")
                 map("i", "<C-CR>", "<C-o>vip<Plug>(DBUI_ExecuteQuery)", "DB: execute query under cursor")
                 map("v", "<C-CR>", "<Plug>(DBUI_ExecuteQuery)", "DB: execute selected query")
 
-                map("n", "<leader>Ds", "<Plug>(DBUI_SaveQuery)", "DB: save query")
-                map("n", "<leader>Db", "<Plug>(DBUI_EditBindParameters)", "DB: edit bind parameters")
+                map("n", "<leader>ss", "<Plug>(DBUI_SaveQuery)", "DB: save query")
+                map("n", "<leader>sb", "<Plug>(DBUI_EditBindParameters)", "DB: edit bind parameters")
             end,
             desc = "Dadbod keymaps for SQL buffers",
+        })
+
+        vim.api.nvim_create_autocmd("FileType", {
+            pattern = "dbout",
+            callback = function(ev)
+                vim.keymap.set("n", "q", "<cmd>close<cr>", {
+                    buffer = ev.buf,
+                    silent = true,
+                })
+
+                local wo = vim.wo[0][0]
+                wo.foldcolumn = "0"
+                wo.number = false
+                wo.relativenumber = false
+                wo.signcolumn = "no"
+                wo.statuscolumn = ""
+                wo.cursorline = true
+                wo.wrap = false
+            end,
         })
 
         local tmp_counter = 0
