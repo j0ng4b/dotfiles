@@ -1,13 +1,8 @@
 #!/bin/env sh
 
-weather() {
-    city=$(sh -c "scripter location city")
+city=$(scripter location city)
 
-    temperature=$(sh -c "scripter weather temperature")
-    description=$(sh -c "scripter weather description")
+temperature=$(scripter weather temperature)
+description=$(scripter weather description)
 
-    echo " $city  $temperature°C $description "
-}
-
-weather
-
+echo " $city  $temperature°C $description "
