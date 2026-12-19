@@ -1,11 +1,6 @@
 #!/usr/bin/env sh
 # Current weather from wttr.in, cached for 10 minutes.
 
-[ "$1" = status ] || {
-    error "Usage: scripter weather status"
-    exit 1
-}
-
 lat=$(sh "$root/_scripter" location lat)
 lon=$(sh "$root/_scripter" location lon)
 [ -n "$lat" ] && [ -n "$lon" ] || exit 1
@@ -14,12 +9,29 @@ json=$(fetch_cached "https://wttr.in/$lat,$lon?format=j1" "$SCRIPT_CACHE_DIR/wea
     exit 1
 }
 
-echo "$json" | jq -c '.current_condition[0] as $now | {
-    temp_c: ($now.temp_C | tonumber),
-    feels_like_c: ($now.FeelsLikeC | tonumber),
-    description: $now.weatherDesc[0].value,
-    code: ($now.weatherCode | tonumber),
-    city: (.nearest_area[0].areaName[0].value // "")
-}'
+case $1 in
+    status)
+        echo "$json" | jq -c '.current_condition[0] as $now | {
+            temp_c: ($now.temp_C | tonumber),
+            feels_like_c: ($now.FeelsLikeC | tonumber),
+            description: $now.weatherDesc[0].value,
+            code: ($now.weatherCode | tonumber),
+            city: (.nearest_area[0].areaName[0].value // "")
+        }'
+        ;;
+
+    temperature)
+        echo "$json" | jq -c '.current_condition[0].temp_C | tonumber'
+        ;;
+
+    description)
+        echo "$json" | jq -rc '.current_condition[0].weatherDesc[0].value'
+        ;;
+
+    *)
+        error "Usage: scripter weather status|temperature|description"
+        exit 1
+        ;;
+esac
 
 # vim: ft=sh
